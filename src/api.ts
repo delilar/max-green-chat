@@ -1,5 +1,16 @@
 export type Credentials = { id: string; token: string; host?: string }
-export type Message = { id: string; text: string; mine: boolean; at: number }
+export const deliveryLabels = {
+  accepted: 'Принято к отправке',
+  delivered: 'Доставлено',
+  read: 'Прочитано',
+  failed: 'Не удалось отправить сообщение в MAX. Попробуйте позже.',
+  noAccount: 'Не отправлено. У получателя нет аккаунта MAX.',
+  suspended: 'Не отправлено. Для этого инстанса действует ограничение MAX.',
+  notInGroup: 'Не отправлено. Нет доступа к чату.',
+} as const
+export type Delivery = keyof typeof deliveryLabels
+export type StatusEvent = { chatId: string; id: string; status: Delivery }
+export type Message = { id: string; text: string; mine: boolean; at: number; status?: Delivery }
 export type Incoming = { chatId: string; name?: string; message: Message }
 
 export class ApiError extends Error {}
@@ -23,6 +34,8 @@ export function phoneNumber(value: string) {
 
 type Notification = {
   typeWebhook?: string
+  status?: string
+  chatId?: string
   idMessage?: string
   timestamp?: number
   senderData?: { chatId?: string; chatType?: string; senderName?: string; senderContactName?: string }
@@ -31,6 +44,50 @@ type Notification = {
     textMessageData?: { textMessage?: string }
     extendedTextMessageData?: { text?: string }
   }
+}
+
+export function parseStatus(body?: Notification): StatusEvent | undefined {
+  if (
+    body?.typeWebhook !== 'outgoingMessageStatus' ||
+    !body.idMessage ||
+    !body.chatId ||
+    !/^\d+$/.test(body.chatId) ||
+    !body.status ||
+    !Object.hasOwn(deliveryLabels, body.status) ||
+    body.status === 'accepted'
+  )
+    return
+  return { chatId: String(body.chatId), id: String(body.idMessage), status: body.status as Delivery }
+}
+
+type Settings = {
+  typeInstance?: string
+  webhookUrl: string
+  incomingWebhook: string
+  outgoingWebhook?: string
+  outgoingMessageWebhook?: string
+  outgoingAPIMessageWebhook?: string
+}
+
+export function checkSettings(settings: Settings) {
+  if (!settings || typeof settings.webhookUrl !== 'string')
+    throw new ApiError('Не удалось проверить настройки. Повторите подключение.')
+  if (settings.typeInstance && settings.typeInstance !== 'v3')
+    throw new ApiError('Выберите инстанс MAX в кабинете GREEN-API.')
+  if (settings.webhookUrl.trim())
+    throw new ApiError(
+      'Для HTTP API нужен тестовый инстанс с пустым webhookUrl. Проверьте настройки в кабинете GREEN-API.',
+    )
+  if (settings.incomingWebhook !== 'yes')
+    throw new ApiError(
+      'Включите уведомления о входящих сообщениях (incomingWebhook) в кабинете GREEN-API и подключитесь снова.',
+    )
+  const missing = (
+    ['outgoingWebhook', 'outgoingMessageWebhook', 'outgoingAPIMessageWebhook'] as const
+  ).filter((field) => settings[field] !== 'yes')
+  return missing.length
+    ? `Статусы доставки могут быть недоступны. В кабинете GREEN-API включите ${missing.join(', ')}.`
+    : ''
 }
 
 export function parseIncoming(body?: Notification): Incoming | undefined {
@@ -113,8 +170,13 @@ export function createClient({ id, token, host }: Credentials) {
     close: () => session.abort(),
     async login() {
       const result = await request<{ stateInstance: string }>('getStateInstance')
+      if (result?.stateInstance === 'suspended')
+        throw new ApiError(
+          'MAX временно ограничил отправку. Проверьте статус инстанса в кабинете GREEN-API.',
+        )
       if (result?.stateInstance !== 'authorized')
         throw new ApiError('Инстанс не готов. Проверьте авторизацию MAX в кабинете GREEN-API.')
+      return checkSettings(await request<Settings>('getSettings'))
     },
     async resolve(phone: string, signal: AbortSignal) {
       const account = await request<{ exist: boolean; chatId: string }>(
@@ -134,7 +196,7 @@ export function createClient({ id, token, host }: Credentials) {
       if (!result?.idMessage) throw new ApiError('GREEN-API не подтвердил отправку.')
       return String(result.idMessage)
     },
-    async receive(signal: AbortSignal, onText: (item: Incoming) => void) {
+    async receive(signal: AbortSignal, onEvent: (item: Incoming | StatusEvent) => void) {
       const item = await request<{ receiptId: number; body: Notification } | null>(
         'receiveNotification',
         undefined,
@@ -143,8 +205,8 @@ export function createClient({ id, token, host }: Credentials) {
       )
       if (!item || signal.aborted) return
       if (!Number.isSafeInteger(item.receiptId)) throw new ApiError('Некорректный номер уведомления.')
-      const incoming = parseIncoming(item.body)
-      if (incoming) onText(incoming)
+      const event = parseStatus(item.body) ?? parseIncoming(item.body)
+      if (event) onEvent(event)
       // Queue entries must be acknowledged even for unsupported message types.
       const ack = await request<{ result: boolean }>(
         'deleteNotification',

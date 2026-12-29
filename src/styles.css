@@ -255,10 +255,16 @@ details .field {
 }
 .messenger {
   display: flex;
+  flex-direction: column;
   height: 100vh;
   height: 100dvh;
   overflow: hidden;
   position: relative;
+}
+.panes {
+  display: flex;
+  flex: 1;
+  min-height: 0;
 }
 aside,
 .conversation {
@@ -307,7 +313,9 @@ nav {
   padding: 36px 12px;
 }
 @media (min-width: 721px) {
-  .no-results button { display: none }
+  .no-results button {
+    display: none;
+  }
 }
 .no-results button,
 .empty button {
@@ -408,14 +416,26 @@ footer {
 .offline:before {
   background: #d34243;
 }
-.offline-bar {
-  position: absolute;
-  z-index: 1;
-  top: 76px;
-  left: 50%;
-  transform: translateX(-50%);
-  width: min(90%, 500px);
-  box-shadow: 0 2px 12px #253c801c;
+.offline-bar,
+.settings-note {
+  border-radius: 0;
+  margin: 0;
+  max-height: 24dvh;
+  overflow: auto;
+  overflow-wrap: anywhere;
+  text-align: center;
+  flex-shrink: 0;
+}
+.settings-note {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 6px 12px;
+  gap: 8px;
+  color: #244677;
+  background: #e9f2ff;
+  font-size: 13px;
+  line-height: 1.45;
 }
 .exit {
   min-height: 42px;
@@ -496,6 +516,43 @@ header .avatar {
 }
 .mine time {
   color: #33725d;
+}
+.receipt {
+  display: inline-flex;
+}
+.receipt.read {
+  color: #045dd1;
+}
+.receipt.read svg {
+  stroke-width: 2.6;
+}
+.failed,
+.noAccount,
+.suspended,
+.notInGroup {
+  color: #a52524;
+}
+.failure {
+  background: #fff0ef;
+  color: #a52524;
+  width: fit-content;
+  max-width: 90%;
+  padding: 6px 10px;
+  font-size: 13px;
+  border-radius: 10px;
+  margin: 4px 0 2px auto;
+}
+.jump {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin: 4px auto;
+  padding: 8px 14px;
+  border-radius: 24px;
+  background: white;
+  color: var(--blue);
+  font-size: 14px;
+  box-shadow: 0 2px 8px #32396915;
 }
 .compose {
   padding: 4px max(5%, (100% - 790px)/2) 20px;

@@ -7,6 +7,7 @@ for (const [width, height] of [
   test(`демочат, поиск, ввод и выход на ${width}px`, async ({ page }, info) => {
     await page.setViewportSize({ width, height })
     await page.goto('/')
+    await expect(page.getByLabel('idInstance')).toBeVisible()
     await page.evaluate(() => document.fonts.ready)
     await page.screenshot({ path: info.outputPath('login.png') })
     await page.getByText('Открыть демочат').click()
@@ -52,6 +53,17 @@ test('MAX HTTP API: авторизация, поиск, сбой отправк�
       case 'getStateInstance':
         await new Promise((resolve) => setTimeout(resolve, 350))
         return route.fulfill({ json: { stateInstance: 'authorized' } })
+      case 'getSettings':
+        return route.fulfill({
+          json: {
+            typeInstance: 'v3',
+            webhookUrl: '',
+            incomingWebhook: 'yes',
+            outgoingWebhook: 'yes',
+            outgoingMessageWebhook: 'yes',
+            outgoingAPIMessageWebhook: 'yes',
+          },
+        })
       case 'checkAccount':
         expect(req.postDataJSON()).toEqual({ phoneNumber: 79001234567 })
         return route.fulfill({ json: { exist: true, chatId: '34567' } })

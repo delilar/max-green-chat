@@ -1,4 +1,7 @@
-import type { Message, Incoming } from './api'
+import type { Message, Incoming, Delivery, StatusEvent } from './api'
+
+export const time = (at: number) =>
+  new Date(at).toLocaleTimeString('ru', { hour: '2-digit', minute: '2-digit' })
 
 export type Chat = {
   id: string
@@ -6,6 +9,47 @@ export type Chat = {
   phone?: string
   messages: Message[]
   unread: number
+  sending?: boolean
+  early?: Record<string, Delivery>
+  error?: string
+}
+
+export function isFailure(status?: Delivery) {
+  return (
+    status === 'failed' || status === 'suspended' || status === 'noAccount' || status === 'notInGroup'
+  )
+}
+
+function advance(previous: Delivery | undefined, next: Delivery): Delivery {
+  if (previous === 'read' || (previous && isFailure(previous))) return previous
+  if (previous === 'delivered' && next !== 'read') return previous
+  return next
+}
+
+export function applyStatus(chats: Chat[], { chatId, id, status }: StatusEvent) {
+  return chats.map((chat) => {
+    if (chat.id !== chatId) return chat
+    const target = chat.messages.find((m) => m.mine && m.id === id)
+    if (target) {
+      const updated = advance(target.status, status)
+      if (updated === target.status) return chat
+      return {
+        ...chat,
+        messages: chat.messages.map((m) => (m === target ? { ...m, status: updated } : m)),
+      }
+    }
+    // The long poll may return before sendMessage has supplied its identifier.
+    if (!chat.sending) return chat
+    return { ...chat, early: { ...chat.early, [id]: advance(chat.early?.[id], status) } }
+  })
+}
+
+export function finishSend(chats: Chat[], item: Incoming, active: string | null) {
+  const chat = chats.find((c) => c.id === item.chatId)
+  const status = chat?.early?.[item.message.id] ?? 'accepted'
+  return append(chats, { ...item, message: { ...item.message, status } }, active).map((c) =>
+    c.id === item.chatId ? { ...c, sending: false, early: undefined } : c,
+  )
 }
 
 export function append(chats: Chat[], { chatId, message, name }: Incoming, active: string | null) {
@@ -44,6 +88,7 @@ export function demoChats(): Chat[] {
       id: String(i),
       text,
       mine: [1, 2, 4].includes(i),
+      status: [1, 2, 4].includes(i) ? ('read' as const) : undefined,
       at: Date.now() - (texts.length - i + index * 19) * 60000,
     })),
   }))

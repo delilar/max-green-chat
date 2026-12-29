@@ -4,7 +4,7 @@ import { createClient, explain, type Client } from './api'
 import { Messenger } from './Messenger'
 
 export default function App() {
-  const [session, setSession] = useState<Client | 'demo' | null>(null)
+  const [session, setSession] = useState<{ client: Client | null; notice: string } | null>(null)
   const [visible, setVisible] = useState(false)
   const [pending, setPending] = useState(false)
   const [error, setError] = useState('')
@@ -18,8 +18,8 @@ export default function App() {
     setError('')
     try {
       const client = createClient({ id: field('id'), token: field('token'), host: field('host') })
-      await client.login()
-      setSession(client)
+      const notice = await client.login()
+      setSession({ client, notice })
       setVisible(false)
     } catch (err) {
       setError(explain(err))
@@ -31,9 +31,10 @@ export default function App() {
   if (session)
     return (
       <Messenger
-        client={session === 'demo' ? null : session}
+        client={session.client}
+        notice={session.notice}
         logout={() => {
-          if (session !== 'demo') session.close()
+          session.client?.close()
           setSession(null)
           setError('')
           setVisible(false)
@@ -115,7 +116,11 @@ export default function App() {
                 </>
               )}
             </button>
-            <button type="button" className="secondary" onClick={() => setSession('demo')}>
+            <button
+              type="button"
+              className="secondary"
+              onClick={() => setSession({ client: null, notice: '' })}
+            >
               Открыть демочат
             </button>
           </fieldset>
